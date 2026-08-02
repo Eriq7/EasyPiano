@@ -1,0 +1,1479 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EasyPiano · 简谱视奏训练</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%B9%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;0,9..144,900;1,9..144,500&family=Noto+Serif+SC:wght@600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-0:#0a0908;
+    --bg-1:#141110;
+    --bg-2:#1d1815;
+    --ivory:#f2e9d8;
+    --ivory-dim:#b3a58c;
+    --ivory-faint:#7d7466;
+    --paper:#efe4cd;
+    --ink:#241c14;
+    --ink-soft:#4a3c2b;
+    --brass:#c99a4b;
+    --brass-bright:#e8c179;
+    --ebony:#0c0a08;
+    --emerald:#3fae7a;
+    --crimson:#c1453a;
+    --font-display:'Fraunces', 'Noto Serif SC', serif;
+    --font-heading:'Noto Serif SC', 'Fraunces', serif;
+    --font-body:'Noto Sans SC', -apple-system, sans-serif;
+    --dial-size: clamp(260px, 32vw, 380px);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:var(--bg-0);
+    color:var(--ivory);
+    font-family:var(--font-body);
+    overflow-x:hidden;
+  }
+
+  /* ---------- ambience ---------- */
+  .stage{
+    position:relative;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    isolation:isolate;
+  }
+  .stage::before{ /* vignette + spotlight */
+    content:'';
+    position:fixed;
+    inset:0;
+    z-index:0;
+    background:
+      radial-gradient(ellipse 60% 45% at 50% 38%, rgba(201,154,75,0.10), transparent 70%),
+      radial-gradient(ellipse 120% 90% at 50% 0%, rgba(50,42,32,0.55), transparent 60%),
+      radial-gradient(ellipse 140% 100% at 50% 120%, rgba(0,0,0,0.75), transparent 55%),
+      linear-gradient(180deg, var(--bg-0), var(--bg-1) 55%, var(--bg-0));
+    pointer-events:none;
+  }
+  .stage::after{ /* sheen */
+    content:'';
+    position:fixed;
+    inset:0;
+    z-index:0;
+    background:linear-gradient(115deg, transparent 40%, rgba(255,247,230,0.035) 48%, transparent 56%);
+    pointer-events:none;
+  }
+  .grain{
+    position:fixed; inset:0; z-index:5;
+    opacity:0.045;
+    mix-blend-mode:overlay;
+    pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- decorative piano key strip ---------- */
+  .keyboard-strip{
+    position:fixed;
+    left:0; right:0; bottom:0;
+    height:min(14vh, 110px);
+    display:flex;
+    z-index:1;
+    pointer-events:none;
+    -webkit-mask-image:linear-gradient(to top, black 55%, transparent 100%);
+    mask-image:linear-gradient(to top, black 55%, transparent 100%);
+    opacity:0.9;
+  }
+  .wkey{
+    position:relative;
+    flex:1;
+    background:linear-gradient(180deg, var(--paper) 0%, #e4d7b8 70%, #cdbd94 100%);
+    border-right:1px solid rgba(30,22,10,0.35);
+    border-top:1px solid rgba(255,255,255,0.5);
+    box-shadow:inset 0 -10px 14px -8px rgba(60,45,20,0.35);
+  }
+  .wkey:first-child{ border-left:1px solid rgba(30,22,10,0.35); }
+  .bkey{
+    position:absolute;
+    top:0; right:0;
+    width:64%;
+    height:60%;
+    transform:translateX(50%);
+    background:linear-gradient(180deg, #2a221a, var(--ebony) 75%);
+    border-radius:0 0 3px 3px;
+    box-shadow:0 4px 6px rgba(0,0,0,0.5), inset 0 1px 1px rgba(255,255,255,0.08);
+    z-index:2;
+  }
+
+  /* ---------- screens ---------- */
+  .screen{
+    position:relative;
+    z-index:2;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    padding:6vh 6vw;
+  }
+  .hidden{ display:none !important; }
+
+  /* ---------- start screen ---------- */
+  .start-panel{
+    text-align:center;
+    max-width:520px;
+    animation:rise 0.9s cubic-bezier(.16,1,.3,1) both;
+  }
+  @keyframes rise{
+    from{ opacity:0; transform:translateY(18px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+  .eyebrow{
+    font-family:var(--font-body);
+    font-size:0.72rem;
+    letter-spacing:0.42em;
+    color:var(--brass);
+    margin:0 0 18px;
+    text-transform:uppercase;
+  }
+  .wordmark{
+    font-family:var(--font-heading);
+    font-weight:700;
+    font-size:clamp(2.2rem, 5.2vw, 3.4rem);
+    line-height:1.28;
+    margin:0 0 22px;
+    color:var(--ivory);
+    letter-spacing:0.02em;
+  }
+  .tagline{
+    font-size:1rem;
+    color:var(--ivory-dim);
+    line-height:1.9;
+    margin:0 0 40px;
+    letter-spacing:0.02em;
+  }
+  .btn{
+    font-family:var(--font-body);
+    font-weight:600;
+    font-size:1rem;
+    letter-spacing:0.04em;
+    border:none;
+    border-radius:999px;
+    cursor:pointer;
+    transition:transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  }
+  .btn-primary{
+    padding:16px 44px;
+    background:linear-gradient(180deg, var(--brass-bright), var(--brass));
+    color:#241a0c;
+    box-shadow:0 10px 24px -8px rgba(201,154,75,0.55), inset 0 1px 0 rgba(255,255,255,0.35);
+  }
+  .btn-primary:hover:not(:disabled){ transform:translateY(-2px); box-shadow:0 14px 30px -8px rgba(201,154,75,0.65); }
+  .btn-primary:active:not(:disabled){ transform:translateY(0); }
+  .btn-primary:disabled{ opacity:0.45; cursor:default; transform:none; }
+  .status-text{
+    margin-top:26px;
+    min-height:1.4em;
+    font-size:0.92rem;
+    color:var(--ivory-faint);
+    letter-spacing:0.02em;
+  }
+  .status-text.warn{ color:var(--brass-bright); }
+
+  /* ---------- practice screen ---------- */
+  .screen-practice{ justify-content:space-between; padding-bottom:min(16vh, 130px); }
+
+  .hud{
+    width:100%;
+    max-width:640px;
+    display:flex;
+    justify-content:center;
+    gap:clamp(24px, 6vw, 64px);
+    padding-top:1vh;
+  }
+  .hud-stat{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:4px;
+  }
+  .hud-value{
+    font-family:var(--font-display);
+    font-weight:600;
+    font-size:1.6rem;
+    color:var(--ivory);
+    font-variant-numeric:tabular-nums;
+  }
+  .hud-label{
+    font-size:0.7rem;
+    letter-spacing:0.14em;
+    color:var(--ivory-faint);
+  }
+
+  .dial-wrap{
+    position:relative;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:22px;
+  }
+  .dial-ring{
+    position:absolute;
+    top:50%; left:50%;
+    width:calc(var(--dial-size) + 34px);
+    height:calc(var(--dial-size) + 34px);
+    transform:translate(-50%,-50%) rotate(-90deg);
+    overflow:visible;
+  }
+  .ring-track{
+    fill:none;
+    stroke:rgba(242,233,216,0.09);
+    stroke-width:5;
+  }
+  .ring-progress{
+    fill:none;
+    stroke:var(--brass);
+    stroke-width:5;
+    stroke-linecap:round;
+    transition:stroke 0.25s ease;
+  }
+  .overtime .ring-progress{ stroke:var(--brass-bright); }
+  .overtime .ring-ring{ }
+  @keyframes ringPulse{
+    0%,100%{ filter:drop-shadow(0 0 0px rgba(232,193,121,0)); }
+    50%{ filter:drop-shadow(0 0 10px rgba(232,193,121,0.65)); }
+  }
+  .overtime .ring-progress{ animation:ringPulse 1.1s ease-in-out infinite; }
+
+  .dial{
+    position:relative;
+    width:var(--dial-size);
+    height:var(--dial-size);
+    border-radius:50%;
+    background:radial-gradient(circle at 38% 32%, #fbf4e2, var(--paper) 55%, #ddcda6 100%);
+    box-shadow:
+      0 2px 3px rgba(0,0,0,0.4),
+      0 20px 50px -14px rgba(0,0,0,0.75),
+      inset 0 0 0 6px rgba(201,154,75,0.9),
+      inset 0 0 0 8px rgba(36,26,12,0.4),
+      inset 0 -14px 30px -10px rgba(120,95,50,0.25);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    transition:box-shadow 0.28s ease, transform 0.28s ease;
+  }
+  .dial-grid{
+    position:absolute;
+    inset:14%;
+    border-radius:50%;
+    opacity:0.16;
+    background-image:
+      repeating-linear-gradient(0deg, var(--ink-soft) 0, var(--ink-soft) 1px, transparent 1px, transparent 22px),
+      repeating-linear-gradient(90deg, var(--ink-soft) 0, var(--ink-soft) 1px, transparent 1px, transparent 22px);
+    -webkit-mask-image:radial-gradient(circle, black 60%, transparent 100%);
+    mask-image:radial-gradient(circle, black 60%, transparent 100%);
+    pointer-events:none;
+  }
+  .card-content{
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:0.12em;
+  }
+  .accidental{
+    font-family:var(--font-display);
+    font-weight:600;
+    font-size:calc(var(--dial-size) * 0.16);
+    color:var(--brass);
+    transform:translateY(-0.32em);
+    min-width:0.1em;
+  }
+  .digit-wrap{
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .digit{
+    font-family:var(--font-display);
+    font-weight:800;
+    font-size:calc(var(--dial-size) * 0.42);
+    line-height:1;
+    color:var(--ink);
+    font-variant-numeric:lining-nums proportional-nums;
+    user-select:none;
+  }
+  .dots{
+    position:absolute;
+    left:50%;
+    transform:translateX(-50%);
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    align-items:center;
+  }
+  .dots-above{ bottom:100%; margin-bottom:8px; }
+  .dots-below{ top:100%; margin-top:8px; }
+  .dot{
+    width:8px; height:8px;
+    border-radius:50%;
+    background:var(--ink);
+  }
+  .idle-glyph{
+    font-family:var(--font-display);
+    font-style:italic;
+    font-weight:500;
+    font-size:calc(var(--dial-size) * 0.24);
+    color:var(--ink-soft);
+  }
+
+  .wrong-flag{
+    position:absolute;
+    bottom:14%;
+    left:50%;
+    transform:translate(-50%, 10px);
+    background:var(--crimson);
+    color:#fff2ee;
+    font-family:var(--font-heading);
+    font-weight:700;
+    font-size:1.1rem;
+    padding:6px 20px;
+    border-radius:999px;
+    box-shadow:0 8px 18px -6px rgba(193,69,58,0.6);
+    opacity:0;
+    transition:opacity 0.18s ease, transform 0.18s ease;
+    pointer-events:none;
+  }
+  .wrong-flag.show{ opacity:1; transform:translate(-50%, 0); }
+
+  .dial.flash-correct{ box-shadow:
+      0 2px 3px rgba(0,0,0,0.4),
+      0 20px 50px -14px rgba(0,0,0,0.75),
+      inset 0 0 0 6px var(--emerald),
+      inset 0 0 0 8px rgba(36,26,12,0.4),
+      0 0 40px 4px rgba(63,174,122,0.55);
+    transform:scale(1.02);
+  }
+  .dial.flash-wrong{
+    box-shadow:
+      0 2px 3px rgba(0,0,0,0.4),
+      0 20px 50px -14px rgba(0,0,0,0.75),
+      inset 0 0 0 6px var(--crimson),
+      inset 0 0 0 8px rgba(36,26,12,0.4),
+      0 0 40px 4px rgba(193,69,58,0.45);
+    animation:shake 0.36s ease;
+  }
+  @keyframes shake{
+    0%,100%{ transform:translateX(0); }
+    20%{ transform:translateX(-7px); }
+    40%{ transform:translateX(6px); }
+    60%{ transform:translateX(-4px); }
+    80%{ transform:translateX(3px); }
+  }
+
+  .card-pop{ animation:pop 0.32s cubic-bezier(.2,.9,.35,1.2); }
+  @keyframes pop{
+    from{ opacity:0; transform:scale(0.88); }
+    to{ opacity:1; transform:scale(1); }
+  }
+
+  .elapsed-readout{
+    font-family:var(--font-body);
+    font-size:0.85rem;
+    letter-spacing:0.06em;
+    color:var(--ivory-faint);
+    font-variant-numeric:tabular-nums;
+    min-height:1.2em;
+    text-align:center;
+    line-height:1.7;
+  }
+
+  .banner{
+    max-width:520px;
+    margin:0 auto;
+    background:rgba(193,69,58,0.16);
+    border:1px solid rgba(193,69,58,0.5);
+    color:#f6d9d4;
+    padding:12px 22px;
+    border-radius:12px;
+    font-size:0.88rem;
+    text-align:center;
+    letter-spacing:0.02em;
+    animation:dropIn 0.3s ease both;
+  }
+  @keyframes dropIn{
+    from{ opacity:0; transform:translateY(-8px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+
+  .controls{
+    width:100%;
+    max-width:640px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:16px;
+  }
+  .settings{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:22px;
+  }
+  .settings label{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-size:0.78rem;
+    color:var(--ivory-faint);
+    letter-spacing:0.03em;
+  }
+  .settings input{
+    width:56px;
+    background:rgba(242,233,216,0.06);
+    border:1px solid rgba(242,233,216,0.18);
+    border-radius:6px;
+    color:var(--ivory);
+    font-family:var(--font-body);
+    font-size:0.85rem;
+    padding:5px 8px;
+    font-variant-numeric:tabular-nums;
+  }
+  .settings input:focus{ outline:1px solid var(--brass); border-color:var(--brass); }
+
+  .btn-session{
+    padding:14px 56px;
+  }
+
+  /* ---------- nav link (practice <-> stats) ---------- */
+  .nav-link{
+    position:absolute;
+    top:28px;
+    right:32px;
+    z-index:3;
+    background:none;
+    border:none;
+    cursor:pointer;
+    font-family:var(--font-body);
+    font-size:0.82rem;
+    letter-spacing:0.04em;
+    color:var(--ivory-faint);
+    display:flex;
+    align-items:center;
+    gap:6px;
+    padding:6px 4px;
+    transition:color 0.2s ease;
+  }
+  .nav-link:hover{ color:var(--brass-bright); }
+  .nav-link .arrow{ color:var(--brass); font-family:var(--font-display); }
+
+  /* ---------- round summary deltas (rendered inside .elapsed-readout) ---------- */
+  .elapsed-readout .delta-up{ color:#e08a7d; }
+  .elapsed-readout .delta-down{ color:var(--emerald); }
+
+  /* ---------- stats screen ---------- */
+  .screen-stats{ justify-content:flex-start; padding-top:9vh; }
+  .stats-panel{
+    width:100%;
+    max-width:760px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:26px;
+  }
+  .stats-heading{
+    text-align:center;
+  }
+  .stats-heading .eyebrow{ margin-bottom:10px; }
+  .stats-heading h2{
+    font-family:var(--font-heading);
+    font-weight:700;
+    font-size:1.7rem;
+    margin:0 0 8px;
+    color:var(--ivory);
+  }
+  .stats-heading p{
+    margin:0;
+    font-size:0.88rem;
+    color:var(--ivory-faint);
+  }
+
+  .range-tabs{
+    display:flex;
+    gap:8px;
+    align-self:flex-start;
+  }
+  .range-tab{
+    font-family:var(--font-body);
+    font-size:0.8rem;
+    letter-spacing:0.03em;
+    color:var(--ivory-dim);
+    background:rgba(242,233,216,0.05);
+    border:1px solid rgba(242,233,216,0.14);
+    border-radius:999px;
+    padding:7px 18px;
+    cursor:pointer;
+    transition:background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  }
+  .range-tab:hover{ background:rgba(242,233,216,0.1); color:var(--ivory); }
+  .range-tab.active{
+    background:linear-gradient(180deg, var(--brass-bright), var(--brass));
+    border-color:transparent;
+    color:#241a0c;
+    font-weight:600;
+  }
+
+  .chart-card{
+    width:100%;
+    background:rgba(242,233,216,0.025);
+    border:1px solid rgba(242,233,216,0.09);
+    border-radius:18px;
+    padding:22px 20px 14px;
+    box-shadow:0 24px 50px -30px rgba(0,0,0,0.7);
+  }
+  .chart-wrap{
+    position:relative;
+    width:100%;
+    height:280px;
+  }
+  .chart-wrap svg{ display:block; width:100%; height:100%; overflow:visible; }
+  .chart-empty{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    height:100%;
+    gap:8px;
+    color:var(--ivory-faint);
+    font-size:0.88rem;
+    text-align:center;
+  }
+  .chart-empty .idle-glyph{ font-size:1.8rem; color:var(--ink-soft); opacity:0.5; }
+
+  .chart-tooltip{
+    position:absolute;
+    pointer-events:none;
+    background:#100d0a;
+    border:1px solid rgba(201,154,75,0.35);
+    border-radius:10px;
+    padding:9px 13px;
+    font-size:0.78rem;
+    color:var(--ivory-dim);
+    box-shadow:0 12px 26px -10px rgba(0,0,0,0.7);
+    opacity:0;
+    transition:opacity 0.12s ease;
+    white-space:nowrap;
+    z-index:4;
+  }
+  .chart-tooltip.show{ opacity:1; }
+  .chart-tooltip .tt-date{ color:var(--ivory-faint); margin-bottom:3px; }
+  .chart-tooltip .tt-value{ display:flex; align-items:center; gap:7px; font-family:var(--font-display); font-weight:600; font-size:1rem; color:var(--ivory); }
+  .chart-tooltip .tt-key{ width:12px; height:2px; background:var(--brass-bright); display:inline-block; border-radius:2px; }
+  .chart-tooltip .tt-count{ color:var(--ivory-faint); margin-top:3px; }
+
+  .chart-foot{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    margin-top:4px;
+  }
+  .table-toggle{
+    background:none;
+    border:none;
+    cursor:pointer;
+    font-size:0.76rem;
+    color:var(--ivory-faint);
+    letter-spacing:0.03em;
+    text-decoration:underline;
+    text-underline-offset:3px;
+    padding:4px 0;
+  }
+  .table-toggle:hover{ color:var(--brass-bright); }
+
+  .stats-table-wrap{ width:100%; overflow-x:auto; }
+  .stats-table{
+    width:100%;
+    border-collapse:collapse;
+    font-size:0.82rem;
+  }
+  .stats-table th, .stats-table td{
+    text-align:left;
+    padding:9px 14px;
+    border-bottom:1px solid rgba(242,233,216,0.08);
+    font-variant-numeric:tabular-nums;
+  }
+  .stats-table th{
+    color:var(--ivory-faint);
+    font-weight:500;
+    letter-spacing:0.03em;
+    font-size:0.72rem;
+    text-transform:uppercase;
+  }
+  .stats-table td{ color:var(--ivory-dim); }
+  .stats-table td.num{ color:var(--ivory); }
+</style>
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="stage">
+    <div class="keyboard-strip" id="keyboard-strip" aria-hidden="true"></div>
+
+    <!-- START SCREEN -->
+    <section id="screen-start" class="screen screen-start">
+      <div class="start-panel">
+        <p class="eyebrow">Easy Piano</p>
+        <h1 class="wordmark">简谱视奏<br>盲打训练</h1>
+        <p class="tagline">看谱，找键，弹下去 —— 在真实琴键上练出反射，不看提示，只靠肌肉记忆。</p>
+        <button id="btn-connect" class="btn btn-primary">连接 MIDI 键盘</button>
+        <p id="connect-status" class="status-text"></p>
+      </div>
+    </section>
+
+    <!-- PRACTICE SCREEN -->
+    <section id="screen-practice" class="screen screen-practice hidden">
+      <button id="btn-open-stats" class="nav-link">统计 <span class="arrow">→</span></button>
+      <header class="hud">
+        <div class="hud-stat">
+          <span class="hud-value" id="stat-count">0</span>
+          <span class="hud-label">已练张数</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-value" id="stat-avg">—</span>
+          <span class="hud-label">平均用时</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-value"><span id="stat-goal-current">0</span>/<span id="stat-goal-target">30</span></span>
+          <span class="hud-label">每日目标</span>
+        </div>
+      </header>
+
+      <main class="dial-wrap">
+        <svg class="dial-ring" viewBox="0 0 340 340">
+          <circle class="ring-track" cx="170" cy="170" r="156"/>
+          <circle class="ring-progress" id="ring-progress" cx="170" cy="170" r="156"/>
+        </svg>
+        <div class="dial" id="dial">
+          <div class="dial-grid" aria-hidden="true"></div>
+          <div class="card-content" id="card-content">
+            <span class="idle-glyph" id="idle-glyph">♪</span>
+          </div>
+          <div class="wrong-flag" id="wrong-flag">错</div>
+        </div>
+        <p class="elapsed-readout" id="elapsed-readout">点击下方「开始」进入训练</p>
+      </main>
+
+      <div id="disconnect-banner" class="banner hidden">MIDI 连接已断开 —— 请重新插好数据线，插好后会自动继续</div>
+
+      <footer class="controls">
+        <div class="settings">
+          <label>目标秒数 <input type="number" id="setting-target" min="0.5" max="30" step="0.5" value="3"></label>
+          <label>每日目标(张) <input type="number" id="setting-goal" min="1" max="500" step="1" value="30"></label>
+        </div>
+        <button id="btn-session" class="btn btn-primary btn-session">开始</button>
+      </footer>
+    </section>
+
+    <!-- STATS SCREEN -->
+    <section id="screen-stats" class="screen screen-stats hidden">
+      <button id="btn-close-stats" class="nav-link"><span class="arrow">←</span> 返回练习</button>
+      <div class="stats-panel">
+        <div class="stats-heading">
+          <p class="eyebrow">Progress</p>
+          <h2>练习曲线</h2>
+          <p>每天全部闪卡的平均「到达正确用时」，弹错会拖慢这一天的用时，一起计入平均。</p>
+        </div>
+
+        <div class="range-tabs" id="range-tabs">
+          <button class="range-tab" data-range="7">7 天</button>
+          <button class="range-tab active" data-range="30">30 天</button>
+          <button class="range-tab" data-range="90">90 天</button>
+          <button class="range-tab" data-range="all">全部</button>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-wrap" id="chart-wrap">
+            <svg id="chart-svg" viewBox="0 0 700 280" preserveAspectRatio="none"></svg>
+            <div class="chart-tooltip" id="chart-tooltip">
+              <div class="tt-date" id="tt-date"></div>
+              <div class="tt-value"><span class="tt-key"></span><span id="tt-value"></span></div>
+              <div class="tt-count" id="tt-count"></div>
+            </div>
+            <div class="chart-empty hidden" id="chart-empty">
+              <span class="idle-glyph">♪</span>
+              <span>还没有练习记录 —— 练完第一轮之后这里会出现你的曲线</span>
+            </div>
+          </div>
+          <div class="chart-foot">
+            <span></span>
+            <button class="table-toggle" id="btn-table-toggle">表格视图</button>
+          </div>
+          <div class="stats-table-wrap hidden" id="stats-table-wrap">
+            <table class="stats-table">
+              <thead><tr><th>日期</th><th>平均用时</th><th>练习张数</th></tr></thead>
+              <tbody id="stats-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ============ decorative keyboard strip ============ */
+  (function buildKeyboardStrip(){
+    var strip = document.getElementById('keyboard-strip');
+    var hasBlackAfter = [true,true,false,true,true,true,false]; // C D E F G A B
+    var count = 32;
+    for(var i=0;i<count;i++){
+      var w = document.createElement('div');
+      w.className = 'wkey';
+      if(hasBlackAfter[i % 7]){
+        var b = document.createElement('div');
+        b.className = 'bkey';
+        w.appendChild(b);
+      }
+      strip.appendChild(w);
+    }
+  })();
+
+  /* ============ note sampling & jianpu mapping ============ */
+  var WHITE_DEGREE = {0:1, 2:2, 4:3, 5:4, 7:5, 9:6, 11:7};
+  var BLACK_OPTIONS = {
+    1:  [{degree:1, acc:'#'}, {degree:2, acc:'b'}],
+    3:  [{degree:2, acc:'#'}, {degree:3, acc:'b'}],
+    6:  [{degree:4, acc:'#'}, {degree:5, acc:'b'}],
+    8:  [{degree:5, acc:'#'}, {degree:6, acc:'b'}],
+    10: [{degree:6, acc:'#'}, {degree:7, acc:'b'}]
+  };
+  var WHITE_PC = new Set([0,2,4,5,7,9,11]);
+  var BLACK_PC = new Set([1,3,6,8,10]);
+
+  // Contiguous MIDI 36-96 split into 5 octave zones. Middle three (低/中/高)
+  // get 80% combined weight; the two ends (超低 / 超高+顶端C7) get 20%.
+  var ZONES_MID = [[48,59],[60,71],[72,83]];
+  var ZONES_END = [[36,47],[84,96]];
+
+  function pick(arr){ return arr[Math.floor(Math.random() * arr.length)]; }
+
+  function sampleMidiNote(){
+    var zone = Math.random() < 0.8 ? pick(ZONES_MID) : pick(ZONES_END);
+    var lo = zone[0], hi = zone[1];
+    var whitePool = [], blackPool = [];
+    for(var n = lo; n <= hi; n++){
+      var pc = n % 12;
+      if(WHITE_PC.has(pc)) whitePool.push(n);
+      else if(BLACK_PC.has(pc)) blackPool.push(n);
+    }
+    var useWhite = Math.random() < 0.9;
+    var pool = useWhite ? whitePool : (blackPool.length ? blackPool : whitePool);
+    return pick(pool);
+  }
+
+  function buildCard(midi){
+    var pc = midi % 12;
+    var degree, acc = null;
+    if(WHITE_PC.has(pc)){
+      degree = WHITE_DEGREE[pc];
+    } else {
+      var opt = pick(BLACK_OPTIONS[pc]);
+      degree = opt.degree;
+      acc = opt.acc;
+    }
+    var octave = Math.floor(midi / 12) - 1; // MIDI 60 = C4 = middle C = 中音1
+    var offset = octave - 4;
+    return {
+      midi: midi,
+      degree: degree,
+      acc: acc,
+      dots: Math.abs(offset),
+      dotDir: offset === 0 ? null : (offset > 0 ? 'above' : 'below')
+    };
+  }
+
+  var lastMidi = null;
+  function drawMidiAvoidingRepeat(){
+    var midi, attempts = 0;
+    do {
+      midi = sampleMidiNote();
+      attempts++;
+    } while(midi === lastMidi && attempts < 20);
+    lastMidi = midi;
+    return midi;
+  }
+
+  /* ============ daily stats persistence (localStorage) ============ */
+  var STORAGE_KEY = 'easypiano.dailyStats.v1';
+
+  function formatDateKey(d){
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+  function todayKey(){ return formatDateKey(new Date()); }
+  function yesterdayKey(){
+    var d = new Date();
+    d.setDate(d.getDate() - 1);
+    return formatDateKey(d);
+  }
+
+  function loadDailyStats(){
+    try{
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if(!raw) return [];
+      var arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : [];
+    } catch(e){
+      console.warn('EasyPiano: failed to read stats from localStorage', e);
+      return [];
+    }
+  }
+  function saveDailyStats(arr){
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+    } catch(e){
+      console.warn('EasyPiano: failed to save stats to localStorage', e);
+    }
+  }
+  function findEntry(stats, dateKey){
+    for(var i = 0; i < stats.length; i++){ if(stats[i].date === dateKey) return stats[i]; }
+    return null;
+  }
+  function recordCardResult(elapsedMs){
+    var stats = loadDailyStats();
+    var key = todayKey();
+    var entry = findEntry(stats, key);
+    if(!entry){
+      entry = { date: key, totalMs: 0, count: 0 };
+      stats.push(entry);
+      stats.sort(function(a, b){ return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+    }
+    entry.totalMs += elapsedMs;
+    entry.count += 1;
+    saveDailyStats(stats);
+    return entry;
+  }
+
+  /* ============ DOM refs ============ */
+  var screenStart = document.getElementById('screen-start');
+  var screenPractice = document.getElementById('screen-practice');
+  var screenStats = document.getElementById('screen-stats');
+  var btnConnect = document.getElementById('btn-connect');
+  var connectStatus = document.getElementById('connect-status');
+
+  var statCount = document.getElementById('stat-count');
+  var statAvg = document.getElementById('stat-avg');
+  var goalCurrent = document.getElementById('stat-goal-current');
+  var goalTarget = document.getElementById('stat-goal-target');
+
+  var dial = document.getElementById('dial');
+  var cardContent = document.getElementById('card-content');
+  var wrongFlag = document.getElementById('wrong-flag');
+  var ringProgress = document.getElementById('ring-progress');
+  var elapsedReadout = document.getElementById('elapsed-readout');
+  var banner = document.getElementById('disconnect-banner');
+  var btnSession = document.getElementById('btn-session');
+  var settingTarget = document.getElementById('setting-target');
+  var settingGoal = document.getElementById('setting-goal');
+
+  var RADIUS = 156;
+  var CIRC = 2 * Math.PI * RADIUS;
+  ringProgress.style.strokeDasharray = CIRC;
+  ringProgress.style.strokeDashoffset = CIRC;
+
+  /* ============ render ============ */
+  function renderIdle(message){
+    cardContent.innerHTML = '<span class="idle-glyph">♪</span>';
+    elapsedReadout.innerHTML = message || '点击下方「开始」进入训练';
+    ringProgress.style.strokeDashoffset = CIRC;
+    dial.classList.remove('overtime');
+  }
+
+  function renderCard(card){
+    var html = '';
+    html += '<span class="accidental">' + (card.acc || '') + '</span>';
+    html += '<span class="digit-wrap">';
+    if(card.dotDir === 'above'){
+      html += '<span class="dots dots-above">' + '<span class="dot"></span>'.repeat(card.dots) + '</span>';
+    }
+    html += '<span class="digit">' + card.degree + '</span>';
+    if(card.dotDir === 'below'){
+      html += '<span class="dots dots-below">' + '<span class="dot"></span>'.repeat(card.dots) + '</span>';
+    }
+    html += '</span>';
+    cardContent.innerHTML = html;
+    cardContent.classList.remove('card-pop');
+    void cardContent.offsetWidth;
+    cardContent.classList.add('card-pop');
+  }
+
+  /* ============ session / timing state ============ */
+  var sessionActive = false;
+  var currentCard = null;
+  var cardStartTs = 0;
+  var pausedAccum = 0;
+  var sessionCount = 0;
+  var sessionTotalMs = 0;
+
+  var practicePaused = false;
+  var pauseStartTs = 0;
+
+  function getTargetMs(){
+    var v = parseFloat(settingTarget.value);
+    return (isFinite(v) && v > 0 ? v : 3) * 1000;
+  }
+
+  function updateHud(){
+    statCount.textContent = sessionCount;
+    statAvg.textContent = sessionCount ? (sessionTotalMs / sessionCount / 1000).toFixed(1) + 's' : '—';
+    goalCurrent.textContent = sessionCount;
+  }
+
+  goalTarget.textContent = settingGoal.value;
+  settingGoal.addEventListener('input', function(){
+    goalTarget.textContent = settingGoal.value || '30';
+  });
+
+  function drawNextCard(){
+    var midi = drawMidiAvoidingRepeat();
+    currentCard = buildCard(midi);
+    renderCard(currentCard);
+    cardStartTs = performance.now();
+    pausedAccum = 0;
+  }
+
+  function startSession(){
+    sessionActive = true;
+    sessionCount = 0;
+    sessionTotalMs = 0;
+    lastMidi = null;
+    btnSession.textContent = '结束';
+    updateHud();
+    drawNextCard();
+  }
+
+  function endSession(){
+    sessionActive = false;
+    currentCard = null;
+    btnSession.textContent = '开始';
+    var avg = sessionCount ? (sessionTotalMs / sessionCount / 1000) : 0;
+    var summary = '本轮结束 · 共 ' + sessionCount + ' 张 · 平均 ' + avg.toFixed(1) + 's';
+
+    var stats = loadDailyStats();
+    var today = findEntry(stats, todayKey());
+    if(today && today.count){
+      var todayAvg = today.totalMs / today.count / 1000;
+      summary += '<br>今日累计平均 ' + todayAvg.toFixed(1) + 's';
+      var yesterday = findEntry(stats, yesterdayKey());
+      if(yesterday && yesterday.count){
+        var yAvg = yesterday.totalMs / yesterday.count / 1000;
+        var diff = todayAvg - yAvg;
+        if(Math.abs(diff) >= 0.05){
+          var cls = diff < 0 ? 'delta-down' : 'delta-up';
+          var arrow = diff < 0 ? '↓' : '↑';
+          summary += '（较昨日 <span class="' + cls + '">' + arrow + Math.abs(diff).toFixed(1) + 's</span>）';
+        }
+      }
+    }
+    renderIdle(summary);
+  }
+
+  btnSession.addEventListener('click', function(){
+    if(!inputDevice){ return; }
+    if(sessionActive){ endSession(); } else { startSession(); }
+  });
+
+  function flashCorrect(){
+    dial.classList.add('flash-correct');
+    setTimeout(function(){ dial.classList.remove('flash-correct'); }, 300);
+  }
+  function flashWrong(){
+    dial.classList.remove('flash-wrong');
+    void dial.offsetWidth;
+    dial.classList.add('flash-wrong');
+    wrongFlag.classList.add('show');
+    setTimeout(function(){
+      dial.classList.remove('flash-wrong');
+      wrongFlag.classList.remove('show');
+    }, 380);
+  }
+
+  function handleCorrect(){
+    var elapsed = performance.now() - cardStartTs - pausedAccum;
+    sessionCount++;
+    sessionTotalMs += elapsed;
+    updateHud();
+    flashCorrect();
+    recordCardResult(elapsed);
+    currentCard = null;
+    setTimeout(function(){
+      if(sessionActive) drawNextCard();
+    }, 320);
+  }
+
+  function handleWrong(){
+    flashWrong();
+  }
+
+  /* ============ animation loop (timer ring) ============ */
+  function tick(){
+    if(sessionActive && currentCard && !practicePaused){
+      var elapsed = performance.now() - cardStartTs - pausedAccum;
+      var targetMs = getTargetMs();
+      var progress = Math.min(elapsed / targetMs, 1);
+      ringProgress.style.strokeDashoffset = CIRC * (1 - progress);
+      dial.classList.toggle('overtime', elapsed > targetMs);
+      elapsedReadout.textContent = (elapsed / 1000).toFixed(1) + 's';
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  /* ============ pause / resume on MIDI connectivity ============ */
+  function pausePractice(){
+    if(practicePaused) return;
+    practicePaused = true;
+    pauseStartTs = performance.now();
+    if(sessionActive) banner.classList.remove('hidden');
+  }
+  function resumePractice(){
+    if(!practicePaused) return;
+    pausedAccum += performance.now() - pauseStartTs;
+    practicePaused = false;
+    banner.classList.add('hidden');
+  }
+
+  /* ============ Web MIDI wiring ============ */
+  var midiAccess = null;
+  var inputDevice = null;
+  var hasEnteredPractice = false;
+
+  function handleMIDIMessage(e){
+    var data = e.data;
+    var command = data[0] & 0xf0;
+    var note = data[1];
+    var velocity = data[2];
+    if(command === 0x90 && velocity > 0){
+      onNoteOn(note);
+    }
+  }
+
+  function onNoteOn(note){
+    if(!sessionActive || practicePaused || !currentCard) return;
+    if(note === currentCard.midi){
+      handleCorrect();
+    } else {
+      handleWrong();
+    }
+  }
+
+  function attachDevice(device){
+    if(inputDevice) inputDevice.onmidimessage = null;
+    inputDevice = device;
+    inputDevice.onmidimessage = handleMIDIMessage;
+  }
+
+  function enterPracticeScreen(){
+    screenStart.classList.add('hidden');
+    screenPractice.classList.remove('hidden');
+  }
+
+  function onDeviceReady(name){
+    connectStatus.textContent = '已连接：' + name;
+    connectStatus.classList.remove('warn');
+    if(!hasEnteredPractice){
+      hasEnteredPractice = true;
+      enterPracticeScreen();
+    } else {
+      resumePractice();
+    }
+  }
+
+  function onDeviceLost(){
+    if(!hasEnteredPractice){
+      connectStatus.textContent = '未检测到 MIDI 设备 —— 请插入数据线（插好后会自动继续，无需刷新页面）';
+      connectStatus.classList.add('warn');
+    } else if(sessionActive){
+      pausePractice();
+    }
+  }
+
+  function refreshInputs(){
+    var inputs = midiAccess ? Array.from(midiAccess.inputs.values()) : [];
+    var connected = inputs.filter(function(i){ return i.state === 'connected'; });
+    if(connected.length > 0){
+      if(!inputDevice || inputDevice.state !== 'connected' || !connected.includes(inputDevice)){
+        attachDevice(connected[0]);
+      }
+      onDeviceReady(connected[0].name || 'MIDI 输入设备');
+    } else {
+      inputDevice = null;
+      onDeviceLost();
+    }
+  }
+
+  btnConnect.addEventListener('click', function(){
+    if(!navigator.requestMIDIAccess){
+      connectStatus.textContent = '此工具仅支持桌面 Chrome 浏览器（当前浏览器不支持 Web MIDI）。';
+      connectStatus.classList.add('warn');
+      return;
+    }
+    btnConnect.disabled = true;
+    connectStatus.textContent = '请求授权中…';
+    connectStatus.classList.remove('warn');
+    navigator.requestMIDIAccess({ sysex: false }).then(function(access){
+      midiAccess = access;
+      midiAccess.onstatechange = refreshInputs;
+      refreshInputs();
+    }, function(){
+      connectStatus.textContent = '未获得 MIDI 授权，请重试并允许访问。';
+      connectStatus.classList.add('warn');
+      btnConnect.disabled = false;
+    });
+  });
+
+  if(!navigator.requestMIDIAccess){
+    connectStatus.textContent = '此工具仅支持桌面 Chrome 浏览器（当前浏览器不支持 Web MIDI）。';
+    connectStatus.classList.add('warn');
+    btnConnect.disabled = true;
+  }
+
+  /* ============ stats screen: navigation ============ */
+  document.getElementById('btn-open-stats').addEventListener('click', function(){
+    screenPractice.classList.add('hidden');
+    screenStats.classList.remove('hidden');
+    renderStats();
+  });
+  document.getElementById('btn-close-stats').addEventListener('click', function(){
+    screenStats.classList.add('hidden');
+    screenPractice.classList.remove('hidden');
+  });
+
+  /* ============ stats screen: bucketing ============ */
+  function shortDateLabel(dateStr){
+    var parts = dateStr.split('-');
+    return parseInt(parts[1], 10) + '/' + parseInt(parts[2], 10);
+  }
+  function mondayOf(dateStr){
+    var d = new Date(dateStr + 'T00:00:00');
+    var day = d.getDay();
+    var diff = (day === 0 ? -6 : 1 - day);
+    d.setDate(d.getDate() + diff);
+    return formatDateKey(d);
+  }
+  function monthOf(dateStr){ return dateStr.slice(0, 7); }
+  function monthLabel(monthStr){
+    var parts = monthStr.split('-');
+    return parseInt(parts[0], 10) + '年' + parseInt(parts[1], 10) + '月';
+  }
+
+  function filterRange(stats, range){
+    if(range === 'all') return stats;
+    var days = parseInt(range, 10);
+    var cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - (days - 1));
+    var cutoffKey = formatDateKey(cutoff);
+    return stats.filter(function(e){ return e.date >= cutoffKey; });
+  }
+
+  function bucketize(entries){
+    if(entries.length <= 50){
+      return {
+        granularity: 'day',
+        points: entries.map(function(e){
+          return { key: e.date, label: shortDateLabel(e.date), fullLabel: e.date, totalMs: e.totalMs, count: e.count };
+        })
+      };
+    }
+    var weekMap = {}, weekOrder = [];
+    entries.forEach(function(e){
+      var wk = mondayOf(e.date);
+      if(!weekMap[wk]){ weekMap[wk] = { key: wk, totalMs: 0, count: 0 }; weekOrder.push(wk); }
+      weekMap[wk].totalMs += e.totalMs;
+      weekMap[wk].count += e.count;
+    });
+    weekOrder.sort();
+    if(weekOrder.length <= 50){
+      return {
+        granularity: 'week',
+        points: weekOrder.map(function(wk){
+          var b = weekMap[wk];
+          return { key: wk, label: shortDateLabel(wk) + ' 周', fullLabel: shortDateLabel(wk) + ' 那一周', totalMs: b.totalMs, count: b.count };
+        })
+      };
+    }
+    var monthMap = {}, monthOrder = [];
+    entries.forEach(function(e){
+      var mk = monthOf(e.date);
+      if(!monthMap[mk]){ monthMap[mk] = { key: mk, totalMs: 0, count: 0 }; monthOrder.push(mk); }
+      monthMap[mk].totalMs += e.totalMs;
+      monthMap[mk].count += e.count;
+    });
+    monthOrder.sort();
+    return {
+      granularity: 'month',
+      points: monthOrder.map(function(mk){
+        var b = monthMap[mk];
+        return { key: mk, label: mk, fullLabel: monthLabel(mk), totalMs: b.totalMs, count: b.count };
+      })
+    };
+  }
+
+  /* ============ stats screen: nice axis scale ============ */
+  function niceNum(range, round){
+    var exponent = Math.floor(Math.log10(range));
+    var fraction = range / Math.pow(10, exponent);
+    var niceFraction;
+    if(round){
+      if(fraction < 1.5) niceFraction = 1;
+      else if(fraction < 3) niceFraction = 2;
+      else if(fraction < 7) niceFraction = 5;
+      else niceFraction = 10;
+    } else {
+      if(fraction <= 1) niceFraction = 1;
+      else if(fraction <= 2) niceFraction = 2;
+      else if(fraction <= 5) niceFraction = 5;
+      else niceFraction = 10;
+    }
+    return niceFraction * Math.pow(10, exponent);
+  }
+  function niceScale(min, max, maxTicks){
+    maxTicks = maxTicks || 5;
+    if(min === max){ min = Math.max(0, min - 1); max = max + 1; }
+    var range = niceNum(max - min, false);
+    var step = niceNum(range / (maxTicks - 1), true);
+    var niceMin = Math.max(0, Math.floor(min / step) * step);
+    var niceMax = Math.ceil(max / step) * step;
+    var ticks = [];
+    for(var v = niceMin; v <= niceMax + 1e-9; v += step){ ticks.push(Math.round(v * 100) / 100); }
+    return { min: niceMin, max: niceMax, ticks: ticks };
+  }
+
+  /* ============ stats screen: SVG chart ============ */
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  function svgEl(tag, attrs){
+    var el = document.createElementNS(SVG_NS, tag);
+    for(var k in attrs){ el.setAttribute(k, attrs[k]); }
+    return el;
+  }
+
+  var chartSvg = document.getElementById('chart-svg');
+  var chartEmpty = document.getElementById('chart-empty');
+  var chartWrap = document.getElementById('chart-wrap');
+  var chartTooltip = document.getElementById('chart-tooltip');
+  var ttDate = document.getElementById('tt-date');
+  var ttValue = document.getElementById('tt-value');
+  var ttCount = document.getElementById('tt-count');
+  var statsTableWrap = document.getElementById('stats-table-wrap');
+  var statsTableBody = document.getElementById('stats-table-body');
+  var btnTableToggle = document.getElementById('btn-table-toggle');
+  var rangeTabsEl = document.getElementById('range-tabs');
+
+  var COLOR_BRASS = '#c99a4b';
+  var COLOR_BRASS_BRIGHT = '#e8c179';
+  var COLOR_IVORY = '#f2e9d8';
+  var COLOR_IVORY_FAINT = '#7d7466';
+  var COLOR_SURFACE = '#141110';
+  var FONT_BODY = "'Noto Sans SC', sans-serif";
+  var FONT_DISPLAY = "'Fraunces', 'Noto Serif SC', serif";
+
+  var VB_W = 700, VB_H = 280;
+  var PAD_L = 46, PAD_R = 14, PAD_T = 16, PAD_B = 30;
+  var INNER_W = VB_W - PAD_L - PAD_R;
+  var INNER_H = VB_H - PAD_T - PAD_B;
+
+  var currentRange = '30';
+  var currentChartPoints = [];
+
+  function populateTable(points){
+    statsTableBody.innerHTML = '';
+    points.forEach(function(p){
+      var tr = document.createElement('tr');
+      var tdDate = document.createElement('td');
+      tdDate.textContent = p.fullLabel;
+      var tdAvg = document.createElement('td');
+      tdAvg.className = 'num';
+      tdAvg.textContent = (p.totalMs / p.count / 1000).toFixed(1) + 's';
+      var tdCount = document.createElement('td');
+      tdCount.className = 'num';
+      tdCount.textContent = String(p.count);
+      tr.appendChild(tdDate); tr.appendChild(tdAvg); tr.appendChild(tdCount);
+      statsTableBody.appendChild(tr);
+    });
+  }
+
+  function renderStats(){
+    var stats = loadDailyStats();
+    var filtered = filterRange(stats, currentRange);
+    var bucketed = bucketize(filtered);
+    currentChartPoints = bucketed.points;
+    populateTable(currentChartPoints);
+
+    while(chartSvg.firstChild) chartSvg.removeChild(chartSvg.firstChild);
+
+    var n = currentChartPoints.length;
+    if(n === 0){
+      chartEmpty.classList.remove('hidden');
+      chartSvg.classList.add('hidden');
+      return;
+    }
+    chartEmpty.classList.add('hidden');
+    chartSvg.classList.remove('hidden');
+
+    var avgs = currentChartPoints.map(function(p){ return p.totalMs / p.count / 1000; });
+    var scale = niceScale(Math.min.apply(null, avgs), Math.max.apply(null, avgs), 5);
+
+    function xAt(i){
+      if(n === 1) return PAD_L + INNER_W / 2;
+      return PAD_L + i * (INNER_W / (n - 1));
+    }
+    function yAt(v){
+      if(scale.max === scale.min) return PAD_T + INNER_H / 2;
+      return PAD_T + INNER_H - (v - scale.min) / (scale.max - scale.min) * INNER_H;
+    }
+
+    scale.ticks.forEach(function(t){
+      var y = yAt(t);
+      chartSvg.appendChild(svgEl('line', { x1: PAD_L, y1: y, x2: VB_W - PAD_R, y2: y, stroke: 'rgba(242,233,216,0.08)', 'stroke-width': 1 }));
+      var label = svgEl('text', { x: PAD_L - 10, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: COLOR_IVORY_FAINT, 'font-family': FONT_BODY });
+      label.textContent = t + 's';
+      chartSvg.appendChild(label);
+    });
+
+    var labelIdx = [];
+    if(n <= 8){
+      for(var i = 0; i < n; i++) labelIdx.push(i);
+    } else {
+      var stepCount = 6;
+      for(var i = 0; i < stepCount; i++) labelIdx.push(Math.round(i * (n - 1) / (stepCount - 1)));
+      labelIdx = Array.from(new Set(labelIdx));
+    }
+    labelIdx.forEach(function(i){
+      var p = currentChartPoints[i];
+      var lab = svgEl('text', { x: xAt(i), y: VB_H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: COLOR_IVORY_FAINT, 'font-family': FONT_BODY });
+      lab.textContent = p.label;
+      chartSvg.appendChild(lab);
+    });
+
+    var linePts = currentChartPoints.map(function(p, i){ return [xAt(i), yAt(p.totalMs / p.count / 1000)]; });
+
+    var areaD = 'M' + linePts[0][0] + ',' + (PAD_T + INNER_H) + ' ';
+    linePts.forEach(function(pt){ areaD += 'L' + pt[0] + ',' + pt[1] + ' '; });
+    areaD += 'L' + linePts[linePts.length - 1][0] + ',' + (PAD_T + INNER_H) + ' Z';
+    chartSvg.appendChild(svgEl('path', { d: areaD, fill: COLOR_BRASS, opacity: 0.1, stroke: 'none' }));
+
+    var lineD = linePts.map(function(pt, i){ return (i === 0 ? 'M' : 'L') + pt[0] + ',' + pt[1]; }).join(' ');
+    chartSvg.appendChild(svgEl('path', { d: lineD, fill: 'none', stroke: COLOR_BRASS_BRIGHT, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+
+    var lastPt = linePts[linePts.length - 1];
+    var lastAvg = currentChartPoints[n - 1].totalMs / currentChartPoints[n - 1].count / 1000;
+    var labelCx = Math.max(PAD_L + 24, Math.min(lastPt[0], VB_W - PAD_R - 24));
+    var labelCy = Math.max(lastPt[1] - 20, PAD_T + 12);
+    chartSvg.appendChild(svgEl('rect', { x: labelCx - 22, y: labelCy - 12, width: 44, height: 19, rx: 6, fill: COLOR_SURFACE, opacity: 0.88 }));
+    var endLabel = svgEl('text', {
+      x: labelCx, y: labelCy + 2,
+      'text-anchor': 'middle',
+      'font-size': 13, 'font-weight': 600, fill: COLOR_IVORY, 'font-family': FONT_DISPLAY
+    });
+    endLabel.textContent = lastAvg.toFixed(1) + 's';
+    chartSvg.appendChild(endLabel);
+    chartSvg.appendChild(svgEl('circle', { cx: lastPt[0], cy: lastPt[1], r: 5, fill: COLOR_BRASS_BRIGHT, stroke: COLOR_SURFACE, 'stroke-width': 2 }));
+
+    var crosshair = svgEl('line', { x1: 0, y1: PAD_T, x2: 0, y2: PAD_T + INNER_H, stroke: 'rgba(242,233,216,0.28)', 'stroke-width': 1, visibility: 'hidden' });
+    var hoverDot = svgEl('circle', { r: 5, fill: COLOR_BRASS_BRIGHT, stroke: COLOR_SURFACE, 'stroke-width': 2, visibility: 'hidden' });
+    chartSvg.appendChild(crosshair);
+    chartSvg.appendChild(hoverDot);
+
+    var hitRect = svgEl('rect', { x: PAD_L, y: PAD_T, width: INNER_W, height: INNER_H, fill: 'transparent' });
+    chartSvg.appendChild(hitRect);
+
+    function pointerHandler(e){
+      var wrapRect = chartWrap.getBoundingClientRect();
+      var scaleX = wrapRect.width / VB_W;
+      var vx = (e.clientX - wrapRect.left) / scaleX;
+      var idx = 0, best = Infinity;
+      for(var i = 0; i < n; i++){
+        var d = Math.abs(xAt(i) - vx);
+        if(d < best){ best = d; idx = i; }
+      }
+      var px = xAt(idx);
+      var p = currentChartPoints[idx];
+      var avg = p.totalMs / p.count / 1000;
+      var py = yAt(avg);
+
+      crosshair.setAttribute('x1', px);
+      crosshair.setAttribute('x2', px);
+      crosshair.setAttribute('visibility', 'visible');
+      hoverDot.setAttribute('cx', px);
+      hoverDot.setAttribute('cy', py);
+      hoverDot.setAttribute('visibility', 'visible');
+
+      ttDate.textContent = p.fullLabel;
+      ttValue.textContent = avg.toFixed(1) + 's';
+      ttCount.textContent = '练习 ' + p.count + ' 张';
+      chartTooltip.style.left = (px * scaleX) + 'px';
+      chartTooltip.style.top = Math.max(0, py - 62) + 'px';
+      chartTooltip.classList.add('show');
+    }
+    function pointerLeave(){
+      crosshair.setAttribute('visibility', 'hidden');
+      hoverDot.setAttribute('visibility', 'hidden');
+      chartTooltip.classList.remove('show');
+    }
+    hitRect.addEventListener('mousemove', pointerHandler);
+    hitRect.addEventListener('mouseleave', pointerLeave);
+  }
+
+  rangeTabsEl.addEventListener('click', function(e){
+    var btn = e.target.closest('.range-tab');
+    if(!btn) return;
+    currentRange = btn.getAttribute('data-range');
+    Array.from(rangeTabsEl.querySelectorAll('.range-tab')).forEach(function(b){ b.classList.toggle('active', b === btn); });
+    renderStats();
+  });
+
+  btnTableToggle.addEventListener('click', function(){
+    var nowHidden = statsTableWrap.classList.toggle('hidden');
+    btnTableToggle.textContent = nowHidden ? '表格视图' : '收起表格';
+  });
+
+  /* ============ debug hooks (used for automated verification; harmless in normal use) ============ */
+  window.__ep = {
+    sampleMidiNote: sampleMidiNote,
+    buildCard: buildCard,
+    onNoteOn: onNoteOn,
+    startSession: startSession,
+    endSession: endSession,
+    pausePractice: pausePractice,
+    resumePractice: resumePractice,
+    loadDailyStats: loadDailyStats,
+    saveDailyStats: saveDailyStats,
+    recordCardResult: recordCardResult,
+    formatDateKey: formatDateKey,
+    filterRange: filterRange,
+    bucketize: bucketize,
+    niceScale: niceScale,
+    renderStats: renderStats,
+    openStats: function(){ document.getElementById('btn-open-stats').click(); },
+    getState: function(){
+      return {
+        sessionActive: sessionActive,
+        currentCard: currentCard,
+        sessionCount: sessionCount,
+        sessionTotalMs: sessionTotalMs,
+        practicePaused: practicePaused,
+        hasEnteredPractice: hasEnteredPractice
+      };
+    }
+  };
+})();
+</script>
+</body>
+</html>
