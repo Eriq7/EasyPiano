@@ -790,6 +790,7 @@
     var offset = octave - 4;
     return {
       midi: midi,
+      notes: [midi], // 判定用的目标音集合；当前恒为单键，将来和弦卡会是多元素数组
       degree: degree,
       acc: acc,
       dots: Math.abs(offset),
@@ -925,15 +926,32 @@
   var practicePaused = false;
   var pauseStartTs = 0;
 
+  // 安静间隔结算：把物理上先后到达的多个 note-on（同时按下的键/和弦）合并成一次判定，
+  // 要求这一串动作按过的音精确等于题目，而不是「包含即通过」。
+  var SETTLE_GAP_MS = 80; // 加和弦后需在真实 Casio CT-S200 上实测微调
+  var gestureNotes = new Set();
+  var gestureCompleteTs = null;
+  var settleTimer = null;
+
+  function setEquals(a, b){
+    if(a.size !== b.size) return false;
+    var equal = true;
+    a.forEach(function(v){ if(!b.has(v)) equal = false; });
+    return equal;
+  }
+
   function getTargetMs(){
     var v = parseFloat(settingTarget.value);
     return (isFinite(v) && v > 0 ? v : 3) * 1000;
   }
 
   function updateHud(){
-    statCount.textContent = sessionCount;
-    statAvg.textContent = sessionCount ? (sessionTotalMs / sessionCount / 1000).toFixed(1) + 's' : '—';
-    goalCurrent.textContent = sessionCount;
+    var stats = loadDailyStats();
+    var today = findEntry(stats, todayKey());
+    var count = today ? today.count : 0;
+    statCount.textContent = count;
+    statAvg.textContent = count ? (today.totalMs / count / 1000).toFixed(1) + 's' : '—';
+    goalCurrent.textContent = count;
   }
 
   goalTarget.textContent = settingGoal.value;
@@ -947,6 +965,9 @@
     renderCard(currentCard);
     cardStartTs = performance.now();
     pausedAccum = 0;
+    if(settleTimer){ clearTimeout(settleTimer); settleTimer = null; }
+    gestureNotes = new Set();
+    gestureCompleteTs = null;
   }
 
   function startSession(){
@@ -962,6 +983,9 @@
   function endSession(){
     sessionActive = false;
     currentCard = null;
+    if(settleTimer){ clearTimeout(settleTimer); settleTimer = null; }
+    gestureNotes = new Set();
+    gestureCompleteTs = null;
     btnSession.textContent = '开始';
     var avg = sessionCount ? (sessionTotalMs / sessionCount / 1000) : 0;
     var summary = '本轮结束 · 共 ' + sessionCount + ' 张 · 平均 ' + avg.toFixed(1) + 's';
@@ -1005,13 +1029,12 @@
     }, 380);
   }
 
-  function handleCorrect(){
-    var elapsed = performance.now() - cardStartTs - pausedAccum;
+  function handleCorrect(elapsed){
     sessionCount++;
     sessionTotalMs += elapsed;
+    recordCardResult(elapsed);
     updateHud();
     flashCorrect();
-    recordCardResult(elapsed);
     currentCard = null;
     setTimeout(function(){
       if(sessionActive) drawNextCard();
@@ -1037,17 +1060,26 @@
   requestAnimationFrame(tick);
 
   /* ============ pause / resume on MIDI connectivity ============ */
+  var BANNER_MSG_IDLE = 'MIDI 连接已断开 —— 请插好数据线才能开始';
+  var BANNER_MSG_SESSION = 'MIDI 连接已断开 —— 请重新插好数据线，插好后会自动继续';
+
+  function showDisconnectBanner(msg){
+    banner.textContent = msg;
+    banner.classList.remove('hidden');
+  }
+  function hideDisconnectBanner(){
+    banner.classList.add('hidden');
+  }
+
   function pausePractice(){
     if(practicePaused) return;
     practicePaused = true;
     pauseStartTs = performance.now();
-    if(sessionActive) banner.classList.remove('hidden');
   }
   function resumePractice(){
     if(!practicePaused) return;
     pausedAccum += performance.now() - pauseStartTs;
     practicePaused = false;
-    banner.classList.add('hidden');
   }
 
   /* ============ Web MIDI wiring ============ */
@@ -1067,8 +1099,23 @@
 
   function onNoteOn(note){
     if(!sessionActive || practicePaused || !currentCard) return;
-    if(note === currentCard.midi){
-      handleCorrect();
+    gestureNotes.add(note);
+    if(gestureCompleteTs === null && setEquals(gestureNotes, new Set(currentCard.notes))){
+      gestureCompleteTs = performance.now();
+    }
+    if(settleTimer) clearTimeout(settleTimer);
+    settleTimer = setTimeout(settleGesture, SETTLE_GAP_MS);
+  }
+
+  function settleGesture(){
+    settleTimer = null;
+    if(!sessionActive || practicePaused || !currentCard) return;
+    var isMatch = setEquals(gestureNotes, new Set(currentCard.notes));
+    var completeTs = gestureCompleteTs;
+    gestureNotes = new Set();
+    gestureCompleteTs = null;
+    if(isMatch){
+      handleCorrect(completeTs - cardStartTs - pausedAccum);
     } else {
       handleWrong();
     }
@@ -1083,6 +1130,7 @@
   function enterPracticeScreen(){
     screenStart.classList.add('hidden');
     screenPractice.classList.remove('hidden');
+    updateHud();
   }
 
   function onDeviceReady(name){
@@ -1092,6 +1140,8 @@
       hasEnteredPractice = true;
       enterPracticeScreen();
     } else {
+      btnSession.disabled = false;
+      hideDisconnectBanner();
       resumePractice();
     }
   }
@@ -1100,8 +1150,14 @@
     if(!hasEnteredPractice){
       connectStatus.textContent = '未检测到 MIDI 设备 —— 请插入数据线（插好后会自动继续，无需刷新页面）';
       connectStatus.classList.add('warn');
-    } else if(sessionActive){
+      return;
+    }
+    btnSession.disabled = true;
+    if(sessionActive){
       pausePractice();
+      showDisconnectBanner(BANNER_MSG_SESSION);
+    } else {
+      showDisconnectBanner(BANNER_MSG_IDLE);
     }
   }
 
@@ -1449,6 +1505,10 @@
     sampleMidiNote: sampleMidiNote,
     buildCard: buildCard,
     onNoteOn: onNoteOn,
+    setEquals: setEquals,
+    settleNow: function(){ // 跳过 SETTLE_GAP_MS 的等待，立即结算当前这一串按键动作（若有待结算的手势）
+      if(settleTimer){ clearTimeout(settleTimer); settleTimer = null; settleGesture(); }
+    },
     startSession: startSession,
     endSession: endSession,
     pausePractice: pausePractice,
@@ -1461,6 +1521,7 @@
     bucketize: bucketize,
     niceScale: niceScale,
     renderStats: renderStats,
+    updateHud: updateHud,
     openStats: function(){ document.getElementById('btn-open-stats').click(); },
     getState: function(){
       return {
@@ -1469,7 +1530,9 @@
         sessionCount: sessionCount,
         sessionTotalMs: sessionTotalMs,
         practicePaused: practicePaused,
-        hasEnteredPractice: hasEnteredPractice
+        hasEnteredPractice: hasEnteredPractice,
+        gestureNotes: Array.from(gestureNotes),
+        gestureCompleteTs: gestureCompleteTs
       };
     }
   };
