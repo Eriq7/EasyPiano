@@ -818,12 +818,22 @@
     var day = String(d.getDate()).padStart(2, '0');
     return y + '-' + m + '-' + day;
   }
-  function todayKey(){ return formatDateKey(new Date()); }
-  function yesterdayKey(){
-    var d = new Date();
-    d.setDate(d.getDate() - 1);
-    return formatDateKey(d);
+
+  // "Today" is anchored to US Eastern time (America/New_York), not the browser's
+  // local timezone, so the daily count/goal roll over at Eastern midnight regardless
+  // of where the device is set.
+  var EASTERN_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  function easternDateKey(d){ return EASTERN_DATE_FMT.format(d); }
+  function shiftDateKey(key, deltaDays){
+    var parts = key.split('-');
+    var d = new Date(Date.UTC(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)));
+    d.setUTCDate(d.getUTCDate() + deltaDays);
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
   }
+  function todayKey(){ return easternDateKey(new Date()); }
+  function yesterdayKey(){ return shiftDateKey(todayKey(), -1); }
 
   function loadDailyStats(){
     try{
@@ -1233,9 +1243,7 @@
   function filterRange(stats, range){
     if(range === 'all') return stats;
     var days = parseInt(range, 10);
-    var cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - (days - 1));
-    var cutoffKey = formatDateKey(cutoff);
+    var cutoffKey = shiftDateKey(todayKey(), -(days - 1));
     return stats.filter(function(e){ return e.date >= cutoffKey; });
   }
 
@@ -1517,6 +1525,8 @@
     saveDailyStats: saveDailyStats,
     recordCardResult: recordCardResult,
     formatDateKey: formatDateKey,
+    todayKey: todayKey,
+    yesterdayKey: yesterdayKey,
     filterRange: filterRange,
     bucketize: bucketize,
     niceScale: niceScale,
