@@ -331,6 +331,35 @@
     color:var(--ink-soft);
   }
 
+  /* ---------- multi-note sequence card ---------- */
+  .card-content.seq{
+    gap:clamp(5px, 1.3vw, 16px);
+    flex-wrap:nowrap;
+    max-width:72%;
+  }
+  .seq-note{
+    display:inline-flex;
+    align-items:center;
+    gap:0.06em;
+    opacity:0.4;
+    transition:opacity 0.22s ease, transform 0.22s ease;
+  }
+  .seq-note.active{
+    opacity:1;
+    transform:scale(1.1);
+  }
+  .card-content.seq .digit{
+    font-size:calc(var(--dial-size) * var(--seq-scale, 0.2));
+  }
+  .card-content.seq .accidental{
+    font-size:calc(var(--dial-size) * var(--seq-scale, 0.2) * 0.42);
+    transform:translateY(-0.55em);
+  }
+  .card-content.seq .dot{ width:5px; height:5px; }
+  .card-content.seq .dots{ gap:3px; }
+  .card-content.seq .dots-above{ margin-bottom:4px; }
+  .card-content.seq .dots-below{ margin-top:4px; }
+
   .wrong-flag{
     position:absolute;
     bottom:14%;
@@ -447,6 +476,34 @@
 
   .btn-session{
     padding:14px 56px;
+  }
+
+  /* ---------- single / multi mode toggle ---------- */
+  .mode-toggle{
+    display:inline-flex;
+    gap:4px;
+    background:rgba(242,233,216,0.05);
+    border:1px solid rgba(242,233,216,0.14);
+    border-radius:999px;
+    padding:3px;
+  }
+  .mode-btn{
+    font-family:var(--font-body);
+    font-size:0.78rem;
+    letter-spacing:0.03em;
+    color:var(--ivory-dim);
+    background:none;
+    border:none;
+    border-radius:999px;
+    padding:5px 16px;
+    cursor:pointer;
+    transition:background 0.18s ease, color 0.18s ease;
+  }
+  .mode-btn:hover{ color:var(--ivory); }
+  .mode-btn.active{
+    background:linear-gradient(180deg, var(--brass-bright), var(--brass));
+    color:#241a0c;
+    font-weight:600;
   }
 
   /* ---------- nav link (practice <-> stats) ---------- */
@@ -670,6 +727,11 @@
 
       <footer class="controls">
         <div class="settings">
+          <div class="mode-toggle" id="mode-toggle">
+            <button type="button" class="mode-btn active" data-mode="single">单音</button>
+            <button type="button" class="mode-btn" data-mode="multi">多音</button>
+          </div>
+          <label id="maxlen-wrap" class="hidden">最长音数 <input type="number" id="setting-maxlen" min="2" max="8" step="1" value="5"></label>
           <label>目标秒数 <input type="number" id="setting-target" min="0.5" max="30" step="0.5" value="3"></label>
           <label>每日目标(张) <input type="number" id="setting-goal" min="1" max="500" step="1" value="30"></label>
         </div>
@@ -776,7 +838,7 @@
     return pick(pool);
   }
 
-  function buildCard(midi){
+  function buildSymbol(midi){
     var pc = midi % 12;
     var degree, acc = null;
     if(WHITE_PC.has(pc)){
@@ -790,12 +852,54 @@
     var offset = octave - 4;
     return {
       midi: midi,
-      notes: [midi], // 判定用的目标音集合；当前恒为单键，将来和弦卡会是多元素数组
       degree: degree,
       acc: acc,
       dots: Math.abs(offset),
       dotDir: offset === 0 ? null : (offset > 0 ? 'above' : 'below')
     };
+  }
+
+  // buildCard 接受单个 MIDI 或一个有序 MIDI 数组：
+  // 单音卡 = 长度 1（视觉/判定与原来完全一致）；多音短句卡 = 长度 2–5，按顺序判定。
+  function buildCard(midiOrArray){
+    var midis = Array.isArray(midiOrArray) ? midiOrArray.slice() : [midiOrArray];
+    return {
+      midis: midis,
+      midi: midis[0],
+      notes: midis.slice(),      // 单音模式手势判定沿用它（=[midi]）
+      symbols: midis.map(buildSymbol)
+    };
+  }
+
+  // 多音短句抽样：从一个加权随机的起始音出发，在约一个八度的局部窗口内以小音程逐个
+  // 游走，生成一段“像旋律”的有序音列。刻意不做满键盘大跳——真流行曲旋律是局部连着走的，
+  // 也更适合练盲弹手感（从上一个音摸过去）。
+  var STEP_INTERVALS = [1, 2, 2, 3, 3, 4, 5, 7]; // 半音，偏小；7=偶尔一个五度
+  function stepFrom(prev, winLo, winHi){
+    for(var t = 0; t < 16; t++){
+      var iv = pick(STEP_INTERVALS);
+      var dir = Math.random() < 0.5 ? -1 : 1;
+      var cand = prev + dir * iv;
+      if(cand >= winLo && cand <= winHi) return cand;
+    }
+    return prev < winHi ? Math.min(winHi, prev + 2) : Math.max(winLo, prev - 2);
+  }
+  function sampleSequence(minLen, maxLen){
+    minLen = minLen || 2;
+    maxLen = maxLen || 5;
+    if(maxLen < minLen) maxLen = minLen;
+    var len = minLen + Math.floor(Math.random() * (maxLen - minLen + 1));
+    var start = sampleMidiNote();
+    var winLo = start - 4, winHi = start + 8; // ~一个八度的局部窗口
+    if(winLo < 36){ winHi += (36 - winLo); winLo = 36; }
+    if(winHi > 96){ winLo -= (winHi - 96); winHi = 96; }
+    winLo = Math.max(36, winLo); winHi = Math.min(96, winHi);
+    var seq = [start], prev = start;
+    for(var i = 1; i < len; i++){
+      prev = stepFrom(prev, winLo, winHi);
+      seq.push(prev);
+    }
+    return seq;
   }
 
   var lastMidi = null;
@@ -893,6 +997,9 @@
   var btnSession = document.getElementById('btn-session');
   var settingTarget = document.getElementById('setting-target');
   var settingGoal = document.getElementById('setting-goal');
+  var settingMaxLen = document.getElementById('setting-maxlen');
+  var modeToggle = document.getElementById('mode-toggle');
+  var maxLenWrap = document.getElementById('maxlen-wrap');
 
   var RADIUS = 156;
   var CIRC = 2 * Math.PI * RADIUS;
@@ -901,28 +1008,58 @@
 
   /* ============ render ============ */
   function renderIdle(message){
+    cardContent.classList.remove('seq');
     cardContent.innerHTML = '<span class="idle-glyph">♪</span>';
     elapsedReadout.innerHTML = message || '点击下方「开始」进入训练';
     ringProgress.style.strokeDashoffset = CIRC;
     dial.classList.remove('overtime');
   }
 
-  function renderCard(card){
+  function symbolInnerHtml(sym){
     var html = '';
-    html += '<span class="accidental">' + (card.acc || '') + '</span>';
+    html += '<span class="accidental">' + (sym.acc || '') + '</span>';
     html += '<span class="digit-wrap">';
-    if(card.dotDir === 'above'){
-      html += '<span class="dots dots-above">' + '<span class="dot"></span>'.repeat(card.dots) + '</span>';
+    if(sym.dotDir === 'above'){
+      html += '<span class="dots dots-above">' + '<span class="dot"></span>'.repeat(sym.dots) + '</span>';
     }
-    html += '<span class="digit">' + card.degree + '</span>';
-    if(card.dotDir === 'below'){
-      html += '<span class="dots dots-below">' + '<span class="dot"></span>'.repeat(card.dots) + '</span>';
+    html += '<span class="digit">' + sym.degree + '</span>';
+    if(sym.dotDir === 'below'){
+      html += '<span class="dots dots-below">' + '<span class="dot"></span>'.repeat(sym.dots) + '</span>';
     }
     html += '</span>';
-    cardContent.innerHTML = html;
+    return html;
+  }
+
+  function popCard(){
     cardContent.classList.remove('card-pop');
     void cardContent.offsetWidth;
     cardContent.classList.add('card-pop');
+  }
+
+  function renderCard(card){
+    if(card.symbols.length <= 1){
+      // 单音卡：markup 与原来完全一致（不加 seq 包裹，视觉零变化）
+      cardContent.classList.remove('seq');
+      cardContent.innerHTML = symbolInnerHtml(card.symbols[0]);
+    } else {
+      // 多音短句：横排 N 个符号，高亮当前要弹的那个（seqIndex），其余淡显作进度指示
+      var scale = Math.min(0.30, 0.42 / card.symbols.length);
+      var html = '';
+      card.symbols.forEach(function(sym, i){
+        html += '<span class="seq-note' + (i === seqIndex ? ' active' : '') + '">' + symbolInnerHtml(sym) + '</span>';
+      });
+      cardContent.classList.add('seq');
+      cardContent.style.setProperty('--seq-scale', scale);
+      cardContent.innerHTML = html;
+    }
+    popCard();
+  }
+
+  function updateSeqHighlight(){
+    var notes = cardContent.querySelectorAll('.seq-note');
+    for(var i = 0; i < notes.length; i++){
+      notes[i].classList.toggle('active', i === seqIndex);
+    }
   }
 
   /* ============ session / timing state ============ */
@@ -932,6 +1069,9 @@
   var pausedAccum = 0;
   var sessionCount = 0;
   var sessionTotalMs = 0;
+
+  var practiceMode = 'single';  // 'single' | 'multi'，由设置区的切换控件决定（手动，不自动进阶）
+  var seqIndex = 0;             // 多音短句里当前要弹到第几个音
 
   var practicePaused = false;
   var pauseStartTs = 0;
@@ -955,6 +1095,21 @@
     return (isFinite(v) && v > 0 ? v : 3) * 1000;
   }
 
+  function getMaxLen(){
+    var v = parseInt(settingMaxLen.value, 10);
+    if(!isFinite(v)) v = 5;
+    return Math.max(2, Math.min(8, v));
+  }
+
+  function setMode(mode){
+    practiceMode = (mode === 'multi') ? 'multi' : 'single';
+    Array.prototype.forEach.call(modeToggle.querySelectorAll('.mode-btn'), function(b){
+      b.classList.toggle('active', b.getAttribute('data-mode') === practiceMode);
+    });
+    maxLenWrap.classList.toggle('hidden', practiceMode !== 'multi');
+    if(sessionActive){ drawNextCard(); } // 切换即时生效：立刻换一张当前模式的卡
+  }
+
   function updateHud(){
     var stats = loadDailyStats();
     var today = findEntry(stats, todayKey());
@@ -969,9 +1124,18 @@
     goalTarget.textContent = settingGoal.value || '30';
   });
 
+  modeToggle.addEventListener('click', function(e){
+    var btn = e.target.closest('.mode-btn');
+    if(!btn) return;
+    setMode(btn.getAttribute('data-mode'));
+  });
+
   function drawNextCard(){
-    var midi = drawMidiAvoidingRepeat();
-    currentCard = buildCard(midi);
+    var midis = (practiceMode === 'multi')
+      ? sampleSequence(2, getMaxLen())
+      : [drawMidiAvoidingRepeat()];
+    currentCard = buildCard(midis);
+    seqIndex = 0;
     renderCard(currentCard);
     cardStartTs = performance.now();
     pausedAccum = 0;
@@ -1059,7 +1223,7 @@
   function tick(){
     if(sessionActive && currentCard && !practicePaused){
       var elapsed = performance.now() - cardStartTs - pausedAccum;
-      var targetMs = getTargetMs();
+      var targetMs = getTargetMs() * currentCard.midis.length; // 多音：每个音各给一份目标秒数
       var progress = Math.min(elapsed / targetMs, 1);
       ringProgress.style.strokeDashoffset = CIRC * (1 - progress);
       dial.classList.toggle('overtime', elapsed > targetMs);
@@ -1109,12 +1273,31 @@
 
   function onNoteOn(note){
     if(!sessionActive || practicePaused || !currentCard) return;
+    if(practiceMode === 'multi'){ onNoteOnSequence(note); return; }
+    // 单音（及将来的和弦）：手势/安静间隔结算，强制"精确等于题目、不能多按"
     gestureNotes.add(note);
     if(gestureCompleteTs === null && setEquals(gestureNotes, new Set(currentCard.notes))){
       gestureCompleteTs = performance.now();
     }
     if(settleTimer) clearTimeout(settleTimer);
     settleTimer = setTimeout(settleGesture, SETTLE_GAP_MS);
+  }
+
+  // 多音短句：按顺序逐个即时判定。弹对当前音→前进；整串弹完→判对停表。弹错→闪错、
+  // 停在该音等重弹（不作废前面已弹对的音）。即时判定避免快速连奏被 80ms 窗口误并成"和弦"。
+  function onNoteOnSequence(note){
+    if(note === currentCard.midis[seqIndex]){
+      seqIndex++;
+      if(seqIndex >= currentCard.midis.length){
+        var elapsed = performance.now() - cardStartTs - pausedAccum;
+        seqIndex = 0;
+        handleCorrect(elapsed);
+      } else {
+        updateSeqHighlight();
+      }
+    } else {
+      handleWrong();
+    }
   }
 
   function settleGesture(){
@@ -1511,7 +1694,13 @@
   /* ============ debug hooks (used for automated verification; harmless in normal use) ============ */
   window.__ep = {
     sampleMidiNote: sampleMidiNote,
+    buildSymbol: buildSymbol,
     buildCard: buildCard,
+    sampleSequence: sampleSequence,
+    buildSequenceCard: function(len){ return buildCard(sampleSequence(len || 3, len || 3)); },
+    renderCard: renderCard,
+    drawNextCard: drawNextCard,
+    setMode: setMode,
     onNoteOn: onNoteOn,
     setEquals: setEquals,
     settleNow: function(){ // 跳过 SETTLE_GAP_MS 的等待，立即结算当前这一串按键动作（若有待结算的手势）
@@ -1540,6 +1729,8 @@
         sessionCount: sessionCount,
         sessionTotalMs: sessionTotalMs,
         practicePaused: practicePaused,
+        practiceMode: practiceMode,
+        seqIndex: seqIndex,
         hasEnteredPractice: hasEnteredPractice,
         gestureNotes: Array.from(gestureNotes),
         gestureCompleteTs: gestureCompleteTs
