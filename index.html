@@ -924,12 +924,13 @@
   }
 
   /* ============ daily stats persistence (localStorage) ============ */
-  // v2 buckets each day's stats by note-count (difficulty) so every tier can be
-  // compared against its own history. The old v1 shape mixed all note-counts into
-  // one {date,totalMs,count} entry and can't be retroactively split, so we drop it
-  // for a clean per-difficulty start.
-  var STORAGE_KEY = 'easypiano.dailyStats.v2';
+  // v3 keeps the same per-note-count (difficulty) bucket shape as v2, but starts
+  // fresh: switching all time displays to a per-note baseline made the pre-change
+  // history confusing to compare against, so we drop the old keys for a clean start.
+  // (v2 already dropped v1's mixed {date,totalMs,count} shape for the same reason.)
+  var STORAGE_KEY = 'easypiano.dailyStats.v3';
   try{ localStorage.removeItem('easypiano.dailyStats.v1'); } catch(e){}
+  try{ localStorage.removeItem('easypiano.dailyStats.v2'); } catch(e){}
   var STATS_VIEW_KEY = 'easypiano.statsView.v1';
 
   function formatDateKey(d){
