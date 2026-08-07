@@ -707,7 +707,7 @@
         </div>
         <div class="hud-stat">
           <span class="hud-value" id="stat-avg">—</span>
-          <span class="hud-label">平均用时</span>
+          <span class="hud-label">每音用时</span>
         </div>
         <div class="hud-stat">
           <span class="hud-value"><span id="stat-goal-current">0</span>/<span id="stat-goal-target">30</span></span>
@@ -753,7 +753,7 @@
         <div class="stats-heading">
           <p class="eyebrow">Progress</p>
           <h2>练习曲线</h2>
-          <p>每天全部闪卡的平均「到达正确用时」，弹错会拖慢这一天的用时，一起计入平均。</p>
+          <p>每天全部闪卡按音数折算的平均「每音用时」，弹错会拖慢当天用时，一起计入平均。</p>
         </div>
 
         <div class="stats-controls">
@@ -785,7 +785,7 @@
           </div>
           <div class="stats-table-wrap hidden" id="stats-table-wrap">
             <table class="stats-table">
-              <thead><tr><th>日期</th><th>平均用时</th><th>练习张数</th></tr></thead>
+              <thead><tr><th>日期</th><th>每音用时</th><th>练习张数</th></tr></thead>
               <tbody id="stats-table-body"></tbody>
             </table>
           </div>
@@ -997,14 +997,18 @@
   // Collapse a v2 day entry's per-tier buckets into one {totalMs,count} — used by
   // the HUD and end-of-session summary, which stay aggregated across all difficulties.
   function sumTiers(entry){
-    var totalMs = 0, count = 0;
+    var totalMs = 0, count = 0, notes = 0;
     if(entry && entry.tiers){
       for(var k in entry.tiers){
         var b = entry.tiers[k];
-        if(b){ totalMs += b.totalMs || 0; count += b.count || 0; }
+        if(b){
+          totalMs += b.totalMs || 0;
+          count += b.count || 0;
+          notes += (b.count || 0) * (Number(k) || 1); // 总音数 = Σ(该难度卡数 × 音数)，供「每音平均」用
+        }
       }
     }
-    return { totalMs: totalMs, count: count };
+    return { totalMs: totalMs, count: count, notes: notes };
   }
   // Project v2 stats onto one difficulty tier, yielding the old {date,totalMs,count}
   // shape so the whole filterRange → bucketize → renderStats pipeline is reused as-is.
@@ -1132,6 +1136,7 @@
   var pausedAccum = 0;
   var sessionCount = 0;
   var sessionTotalMs = 0;
+  var sessionTotalNotes = 0;
 
   var practiceMode = 'single';  // 'single' | 'multi'，由设置区的切换控件决定（手动，不自动进阶）
   var seqIndex = 0;             // 多音短句里当前要弹到第几个音
@@ -1178,7 +1183,7 @@
     var agg = sumTiers(findEntry(stats, todayKey())); // HUD stays aggregated across all difficulties
     var count = agg.count;
     statCount.textContent = count;
-    statAvg.textContent = count ? (agg.totalMs / count / 1000).toFixed(1) + 's' : '—';
+    statAvg.textContent = agg.notes ? (agg.totalMs / agg.notes / 1000).toFixed(1) + 's' : '—'; // 每音用时（跨难度按总音数）
     goalCurrent.textContent = count;
   }
 
@@ -1211,6 +1216,7 @@
     sessionActive = true;
     sessionCount = 0;
     sessionTotalMs = 0;
+    sessionTotalNotes = 0;
     lastMidi = null;
     btnSession.textContent = '结束';
     updateHud();
@@ -1224,17 +1230,17 @@
     gestureNotes = new Set();
     gestureCompleteTs = null;
     btnSession.textContent = '开始';
-    var avg = sessionCount ? (sessionTotalMs / sessionCount / 1000) : 0;
-    var summary = '本轮结束 · 共 ' + sessionCount + ' 张 · 平均 ' + avg.toFixed(1) + 's';
+    var avg = sessionTotalNotes ? (sessionTotalMs / sessionTotalNotes / 1000) : 0; // 每音平均
+    var summary = '本轮结束 · 共 ' + sessionCount + ' 张 · 平均每音 ' + avg.toFixed(1) + 's';
 
     var stats = loadDailyStats();
     var todayAgg = sumTiers(findEntry(stats, todayKey())); // summary stays aggregated across difficulties
     if(todayAgg.count){
-      var todayAvg = todayAgg.totalMs / todayAgg.count / 1000;
-      summary += '<br>今日累计平均 ' + todayAvg.toFixed(1) + 's';
+      var todayAvg = todayAgg.totalMs / todayAgg.notes / 1000; // 每音
+      summary += '<br>今日累计每音 ' + todayAvg.toFixed(1) + 's';
       var yAgg = sumTiers(findEntry(stats, yesterdayKey()));
       if(yAgg.count){
-        var yAvg = yAgg.totalMs / yAgg.count / 1000;
+        var yAvg = yAgg.totalMs / yAgg.notes / 1000; // 每音
         var diff = todayAvg - yAvg;
         if(Math.abs(diff) >= 0.05){
           var cls = diff < 0 ? 'delta-down' : 'delta-up';
@@ -1269,6 +1275,7 @@
   function handleCorrect(elapsed){
     sessionCount++;
     sessionTotalMs += elapsed;
+    sessionTotalNotes += currentCard.midis.length; // 每音口径：累计本轮弹过的音数
     recordCardResult(elapsed, currentCard.midis.length); // bucket by note-count (difficulty)
     updateHud();
     flashCorrect();
@@ -1290,7 +1297,7 @@
       var progress = Math.min(elapsed / targetMs, 1);
       ringProgress.style.strokeDashoffset = CIRC * (1 - progress);
       dial.classList.toggle('overtime', elapsed > targetMs);
-      elapsedReadout.textContent = (elapsed / 1000).toFixed(1) + 's';
+      elapsedReadout.textContent = (elapsed / currentCard.midis.length / 1000).toFixed(1) + 's'; // 每音口径：已过时间 ÷ 本卡音数
     }
     requestAnimationFrame(tick);
   }
@@ -1633,6 +1640,9 @@
     });
   }
 
+  // 每音平均秒数：把某个难度 tab 的整卡时长按该 tab 的音数摊到每个音上（单音 tab 音数=1，不变）
+  function tierAvgSec(p){ return p.totalMs / p.count / (Number(currentTier) || 1) / 1000; }
+
   function populateTable(points){
     statsTableBody.innerHTML = '';
     points.forEach(function(p){
@@ -1641,7 +1651,7 @@
       tdDate.textContent = p.fullLabel;
       var tdAvg = document.createElement('td');
       tdAvg.className = 'num';
-      tdAvg.textContent = (p.totalMs / p.count / 1000).toFixed(1) + 's';
+      tdAvg.textContent = tierAvgSec(p).toFixed(1) + 's';
       var tdCount = document.createElement('td');
       tdCount.className = 'num';
       tdCount.textContent = String(p.count);
@@ -1668,7 +1678,7 @@
     chartEmpty.classList.add('hidden');
     chartSvg.classList.remove('hidden');
 
-    var avgs = currentChartPoints.map(function(p){ return p.totalMs / p.count / 1000; });
+    var avgs = currentChartPoints.map(function(p){ return tierAvgSec(p); });
     var scale = niceScale(Math.min.apply(null, avgs), Math.max.apply(null, avgs), 5);
 
     function xAt(i){
@@ -1703,7 +1713,7 @@
       chartSvg.appendChild(lab);
     });
 
-    var linePts = currentChartPoints.map(function(p, i){ return [xAt(i), yAt(p.totalMs / p.count / 1000)]; });
+    var linePts = currentChartPoints.map(function(p, i){ return [xAt(i), yAt(tierAvgSec(p))]; });
 
     var areaD = 'M' + linePts[0][0] + ',' + (PAD_T + INNER_H) + ' ';
     linePts.forEach(function(pt){ areaD += 'L' + pt[0] + ',' + pt[1] + ' '; });
@@ -1714,7 +1724,7 @@
     chartSvg.appendChild(svgEl('path', { d: lineD, fill: 'none', stroke: COLOR_BRASS_BRIGHT, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 
     var lastPt = linePts[linePts.length - 1];
-    var lastAvg = currentChartPoints[n - 1].totalMs / currentChartPoints[n - 1].count / 1000;
+    var lastAvg = tierAvgSec(currentChartPoints[n - 1]);
     var labelCx = Math.max(PAD_L + 24, Math.min(lastPt[0], VB_W - PAD_R - 24));
     var labelCy = Math.max(lastPt[1] - 20, PAD_T + 12);
     chartSvg.appendChild(svgEl('rect', { x: labelCx - 22, y: labelCy - 12, width: 44, height: 19, rx: 6, fill: COLOR_SURFACE, opacity: 0.88 }));
@@ -1746,7 +1756,7 @@
       }
       var px = xAt(idx);
       var p = currentChartPoints[idx];
-      var avg = p.totalMs / p.count / 1000;
+      var avg = tierAvgSec(p);
       var py = yAt(avg);
 
       crosshair.setAttribute('x1', px);
@@ -1838,6 +1848,7 @@
         currentCard: currentCard,
         sessionCount: sessionCount,
         sessionTotalMs: sessionTotalMs,
+        sessionTotalNotes: sessionTotalNotes,
         practicePaused: practicePaused,
         practiceMode: practiceMode,
         seqIndex: seqIndex,
