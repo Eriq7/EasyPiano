@@ -735,10 +735,12 @@
       <footer class="controls">
         <div class="settings">
           <div class="mode-toggle" id="mode-toggle">
-            <button type="button" class="mode-btn active" data-mode="single">单音</button>
-            <button type="button" class="mode-btn" data-mode="multi">多音</button>
+            <button type="button" class="mode-btn active" data-tier="1">单音</button>
+            <button type="button" class="mode-btn" data-tier="2">2音</button>
+            <button type="button" class="mode-btn" data-tier="3">3音</button>
+            <button type="button" class="mode-btn" data-tier="4">4音</button>
+            <button type="button" class="mode-btn" data-tier="5">5音</button>
           </div>
-          <label id="maxlen-wrap" class="hidden">最长音数 <input type="number" id="setting-maxlen" min="2" max="8" step="1" value="5"></label>
           <label>目标秒数 <input type="number" id="setting-target" min="0.5" max="30" step="0.5" value="3"></label>
           <label>每日目标(张) <input type="number" id="setting-goal" min="1" max="500" step="1" value="30"></label>
         </div>
@@ -932,6 +934,10 @@
   try{ localStorage.removeItem('easypiano.dailyStats.v1'); } catch(e){}
   try{ localStorage.removeItem('easypiano.dailyStats.v2'); } catch(e){}
   var STATS_VIEW_KEY = 'easypiano.statsView.v1';
+  // Practice-page settings: which note-count tier is selected + each tier's own daily
+  // goal (张). Kept separate from the daily stats so switching tiers restores that
+  // tier's goal, and so the goal survives a page refresh (it never used to).
+  var PRACTICE_KEY = 'easypiano.practice.v1';
 
   function formatDateKey(d){
     var y = d.getFullYear();
@@ -995,8 +1001,9 @@
     saveDailyStats(stats);
     return entry;
   }
-  // Collapse a v2 day entry's per-tier buckets into one {totalMs,count} — used by
-  // the HUD and end-of-session summary, which stay aggregated across all difficulties.
+  // Collapse a day entry's per-tier buckets into one {totalMs,count,notes}. No longer
+  // used by the HUD or end-of-session summary (both now read a single tier so each
+  // note-count is an independent track); kept only as a debug helper on __ep.
   function sumTiers(entry){
     var totalMs = 0, count = 0, notes = 0;
     if(entry && entry.tiers){
@@ -1044,6 +1051,36 @@
     }
   }
 
+  // Per-tier daily goals (张), keyed by note-count "1".."5". Each tier remembers its
+  // own goal so switching tiers loads that tier's target/progress independently.
+  var practiceGoals = {};
+  function loadPractice(){
+    var out = { tier: 1, goals: {} };
+    try{
+      var raw = localStorage.getItem(PRACTICE_KEY);
+      if(raw){
+        var v = JSON.parse(raw) || {};
+        if(v.goals && typeof v.goals === 'object') out.goals = v.goals;
+        var t = parseInt(v.tier, 10);
+        if(t >= 1 && t <= 5) out.tier = t;
+      }
+    } catch(e){
+      console.warn('EasyPiano: failed to read practice settings', e);
+    }
+    return out;
+  }
+  function savePractice(){
+    try{
+      localStorage.setItem(PRACTICE_KEY, JSON.stringify({ tier: practiceTier, goals: practiceGoals }));
+    } catch(e){
+      console.warn('EasyPiano: failed to save practice settings', e);
+    }
+  }
+  function goalForTier(t){
+    var n = parseInt(practiceGoals[String(t)], 10);
+    return (isFinite(n) && n > 0) ? n : 30; // 未设过的档默认 30
+  }
+
   /* ============ DOM refs ============ */
   var screenStart = document.getElementById('screen-start');
   var screenPractice = document.getElementById('screen-practice');
@@ -1065,9 +1102,7 @@
   var btnSession = document.getElementById('btn-session');
   var settingTarget = document.getElementById('setting-target');
   var settingGoal = document.getElementById('setting-goal');
-  var settingMaxLen = document.getElementById('setting-maxlen');
-  var modeToggle = document.getElementById('mode-toggle');
-  var maxLenWrap = document.getElementById('maxlen-wrap');
+  var modeToggle = document.getElementById('mode-toggle'); // 现为「按音数分档」选择器（单音/2音…5音）
 
   var RADIUS = 156;
   var CIRC = 2 * Math.PI * RADIUS;
@@ -1139,7 +1174,7 @@
   var sessionTotalMs = 0;
   var sessionTotalNotes = 0;
 
-  var practiceMode = 'single';  // 'single' | 'multi'，由设置区的切换控件决定（手动，不自动进阶）
+  var practiceTier = 1;         // 1..5：练固定几音（1=单音），由设置区的分档选择器决定（手动，不自动进阶）
   var seqIndex = 0;             // 多音短句里当前要弹到第几个音
 
   var practicePaused = false;
@@ -1164,44 +1199,52 @@
     return (isFinite(v) && v > 0 ? v : 3) * 1000;
   }
 
-  function getMaxLen(){
-    var v = parseInt(settingMaxLen.value, 10);
-    if(!isFinite(v)) v = 5;
-    return Math.max(2, Math.min(8, v));
-  }
-
-  function setMode(mode){
-    practiceMode = (mode === 'multi') ? 'multi' : 'single';
+  function setPracticeTier(tier){
+    var t = parseInt(tier, 10);
+    if(!(t >= 1 && t <= 5)) t = 1;
+    practiceTier = t;
     Array.prototype.forEach.call(modeToggle.querySelectorAll('.mode-btn'), function(b){
-      b.classList.toggle('active', b.getAttribute('data-mode') === practiceMode);
+      b.classList.toggle('active', parseInt(b.getAttribute('data-tier'), 10) === practiceTier);
     });
-    maxLenWrap.classList.toggle('hidden', practiceMode !== 'multi');
-    if(sessionActive){ drawNextCard(); } // 切换即时生效：立刻换一张当前模式的卡
+    settingGoal.value = goalForTier(practiceTier); // 载入该档记忆的每日目标
+    savePractice();
+    updateHud();                        // 三个数字（含 goalTarget）切到该档当天数据
+    if(sessionActive){ drawNextCard(); } // 切档即时生效：立刻换一张该音数的卡
   }
 
   function updateHud(){
-    var stats = loadDailyStats();
-    var agg = sumTiers(findEntry(stats, todayKey())); // HUD stays aggregated across all difficulties
-    var count = agg.count;
-    statCount.textContent = count;
-    statAvg.textContent = agg.notes ? (agg.totalMs / agg.notes / 1000).toFixed(1) + 's' : '—'; // 每音用时（跨难度按总音数）
-    goalCurrent.textContent = count;
+    // HUD 只反映当前所选音数（practiceTier）当天的数据 —— 各档是完全独立的一条轨道
+    var entry = findEntry(loadDailyStats(), todayKey());
+    var b = entry && entry.tiers && entry.tiers[String(practiceTier)];
+    var count = b ? b.count : 0;
+    var notes = count * practiceTier; // 该档今日总音数
+    statCount.textContent = count;                                                        // 该档今日张数（没练=0）
+    statAvg.textContent = notes ? (b.totalMs / notes / 1000).toFixed(1) + 's' : '—';      // 该档每音用时
+    goalCurrent.textContent = count;                                                      // 目标进度 = 该档张数
+    goalTarget.textContent = goalForTier(practiceTier);                                   // 该档记忆的每日目标
   }
 
-  goalTarget.textContent = settingGoal.value;
   settingGoal.addEventListener('input', function(){
-    goalTarget.textContent = settingGoal.value || '30';
+    var v = parseInt(settingGoal.value, 10);
+    practiceGoals[String(practiceTier)] = (isFinite(v) && v > 0) ? v : 30;
+    savePractice();
+    updateHud(); // goalTarget 由 updateHud 统一刷新
   });
 
   modeToggle.addEventListener('click', function(e){
     var btn = e.target.closest('.mode-btn');
     if(!btn) return;
-    setMode(btn.getAttribute('data-mode'));
+    setPracticeTier(btn.getAttribute('data-tier'));
   });
 
+  // 初始化：载入上次的档位与各档目标，渲染选择器 active、填 #setting-goal、刷新 HUD
+  var __practice = loadPractice();
+  practiceGoals = __practice.goals;
+  setPracticeTier(__practice.tier);
+
   function drawNextCard(){
-    var midis = (practiceMode === 'multi')
-      ? sampleSequence(2, getMaxLen())
+    var midis = (practiceTier >= 2)
+      ? sampleSequence(practiceTier, practiceTier) // 固定 N 音（min=max）
       : [drawMidiAvoidingRepeat()];
     currentCard = buildCard(midis);
     seqIndex = 0;
@@ -1235,13 +1278,16 @@
     var summary = '本轮结束 · 共 ' + sessionCount + ' 张 · 平均每音 ' + avg.toFixed(1) + 's';
 
     var stats = loadDailyStats();
-    var todayAgg = sumTiers(findEntry(stats, todayKey())); // summary stays aggregated across difficulties
-    if(todayAgg.count){
-      var todayAvg = todayAgg.totalMs / todayAgg.notes / 1000; // 每音
-      summary += '<br>今日累计每音 ' + todayAvg.toFixed(1) + 's';
-      var yAgg = sumTiers(findEntry(stats, yesterdayKey()));
-      if(yAgg.count){
-        var yAvg = yAgg.totalMs / yAgg.notes / 1000; // 每音
+    var todayEntry = findEntry(stats, todayKey());
+    var b = todayEntry && todayEntry.tiers && todayEntry.tiers[String(practiceTier)]; // 当前档当天桶
+    if(b && b.count){
+      var todayAvg = b.totalMs / (b.count * practiceTier) / 1000; // 该档每音
+      var tierLabel = practiceTier === 1 ? '单音' : (practiceTier + '音');
+      summary += '<br>今日' + tierLabel + '累计每音 ' + todayAvg.toFixed(1) + 's';
+      var yEntry = findEntry(stats, yesterdayKey());
+      var yb = yEntry && yEntry.tiers && yEntry.tiers[String(practiceTier)]; // 同档昨天桶
+      if(yb && yb.count){
+        var yAvg = yb.totalMs / (yb.count * practiceTier) / 1000; // 同档昨日每音
         var diff = todayAvg - yAvg;
         if(Math.abs(diff) >= 0.05){
           var cls = diff < 0 ? 'delta-down' : 'delta-up';
@@ -1344,7 +1390,7 @@
 
   function onNoteOn(note){
     if(!sessionActive || practicePaused || !currentCard) return;
-    if(practiceMode === 'multi'){ onNoteOnSequence(note); return; }
+    if(practiceTier >= 2){ onNoteOnSequence(note); return; }
     // 单音（及将来的和弦）：手势/安静间隔结算，强制"精确等于题目、不能多按"
     gestureNotes.add(note);
     if(gestureCompleteTs === null && setEquals(gestureNotes, new Set(currentCard.notes))){
@@ -1815,7 +1861,11 @@
     buildSequenceCard: function(len){ return buildCard(sampleSequence(len || 3, len || 3)); },
     renderCard: renderCard,
     drawNextCard: drawNextCard,
-    setMode: setMode,
+    setPracticeTier: setPracticeTier,
+    setMode: function(mode){ setPracticeTier(mode === 'multi' ? 2 : 1); }, // 兼容旧调试别名
+    goalForTier: goalForTier,
+    loadPractice: loadPractice,
+    savePractice: savePractice,
     onNoteOn: onNoteOn,
     setEquals: setEquals,
     settleNow: function(){ // 跳过 SETTLE_GAP_MS 的等待，立即结算当前这一串按键动作（若有待结算的手势）
@@ -1851,7 +1901,8 @@
         sessionTotalMs: sessionTotalMs,
         sessionTotalNotes: sessionTotalNotes,
         practicePaused: practicePaused,
-        practiceMode: practiceMode,
+        practiceTier: practiceTier,
+        practiceMode: practiceTier === 1 ? 'single' : 'multi', // 派生别名，兼容旧调试
         seqIndex: seqIndex,
         currentTier: currentTier,
         currentRange: currentRange,
