@@ -1,3 +1,6 @@
 .DS_Store
 .env
 .env.local
+
+# 人人钢琴网的五线谱预览图，只在本地用来复核读谱，不推到公开仓库
+songs/*/staff/
