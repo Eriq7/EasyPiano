@@ -12,7 +12,7 @@
 
 ### 接手直接做下一步（第 7 步：Eric 实弹）
 
-1. Eric 用 Chrome 打开 `index.html`，插琴、点"连接 MIDI 键盘"，再点左上角"跟弹整首歌"
+1. Eric 用 Chrome 打开 `index.html` 或线上网址（2026-12-22 已推送，Vercel 已自动更新），插琴、点"连接 MIDI 键盘"，再点左上角"跟弹整首歌"
 2. 弹完整首点"回放"，听像不像《七里香》；哪里不对，记下页面上写的第几小节、第几步
 3. 这次改了 MIDI 收键的分流（`handleMIDIMessage` 先给跟弹）和断线提示，所以闪卡也要在真琴上过一遍下文"闪卡验收清单"
 4. 以后改了 `songs/qilixiang/jianpu.txt`，要同步到 `index.html` 里嵌的那份；`check_beats.py` 输出的最后一行会说两份是否一致
